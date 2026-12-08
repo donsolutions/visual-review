@@ -27,6 +27,9 @@
     { key: 'divider',     label: 'Divider',     icon: '─', html: '<hr style="border:none;border-top:1px solid #e5e7eb;margin:0;">' },
     { key: 'card',        label: 'Card',        icon: '▦', html: '<div style="border:1px solid #d4cfc7;border-radius:12px;padding:24px 28px;background:#fcfaf6;"><h3 style="margin:0 0 12px 0;font-size:1.25rem;font-weight:700;color:#1f3a52;">Card heading</h3><p style="margin:0;font-size:1rem;line-height:1.6;color:#374151;">Card body text. Click to edit. Drop more elements into this card.</p></div>' },
     { key: 'section',     label: 'New section', icon: '▭', html: '<section style="padding:60px 24px;background:#f9fafb;border-radius:8px;text-align:center;color:#6b7280;">[ empty section — drag more elements inside ]</section>' },
+    { key: 'spacer-sm',   label: 'Small spacer',  icon: '↕', group: 'Spacers', spacer: 'small',  px: 24, html: '<div aria-hidden="true" style="height:24px;"></div>' },
+    { key: 'spacer-md',   label: 'Medium spacer', icon: '↕', spacer: 'medium', px: 48, html: '<div aria-hidden="true" style="height:48px;"></div>' },
+    { key: 'spacer-lg',   label: 'Large spacer',  icon: '↕', spacer: 'large',  px: 96, html: '<div aria-hidden="true" style="height:96px;"></div>' },
   ];
 
   const state = {
@@ -395,12 +398,17 @@
       <button data-cmd="colorPrimary" class="rm-fmt-color rm-fmt-color-primary" title="Primary brand color (toggle)">P</button>
       <button data-cmd="colorSecondary" class="rm-fmt-color rm-fmt-color-secondary" title="Secondary brand color (toggle)">S</button>
       <span class="rm-fmt-divider"></span>
+      <button data-cmd="alignLeft" class="rm-fmt-align" data-align="left" title="Align left"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><g fill="currentColor"><rect x="0" y="0" width="16" height="2" rx="1"/><rect x="0" y="4" width="10" height="2" rx="1"/><rect x="0" y="8" width="16" height="2" rx="1"/><rect x="0" y="12" width="8" height="2" rx="1"/></g></svg></button>
+      <button data-cmd="alignCenter" class="rm-fmt-align" data-align="center" title="Align center"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><g fill="currentColor"><rect x="0" y="0" width="16" height="2" rx="1"/><rect x="3" y="4" width="10" height="2" rx="1"/><rect x="0" y="8" width="16" height="2" rx="1"/><rect x="4" y="12" width="8" height="2" rx="1"/></g></svg></button>
+      <button data-cmd="alignRight" class="rm-fmt-align" data-align="right" title="Align right"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><g fill="currentColor"><rect x="0" y="0" width="16" height="2" rx="1"/><rect x="6" y="4" width="10" height="2" rx="1"/><rect x="0" y="8" width="16" height="2" rx="1"/><rect x="8" y="12" width="8" height="2" rx="1"/></g></svg></button>
+      <span class="rm-fmt-divider"></span>
       <button data-cmd="link" title="Add or edit link">🔗</button>
       <button data-cmd="unlink" title="Remove link">⌫</button>
     `;
     root.appendChild(tb);
     state.formatToolbar = tb;
     positionFormatToolbar(tb, el);
+    markActiveAlign(el);
     // Save the selection at mousedown — that's the last moment before any focus shift
     // could clear it. We restore it on click so commands always run against the user's
     // actual selection, even when mousedown.preventDefault isn't enough on its own.
@@ -464,6 +472,9 @@
     const el = state.activeEditEl || document.activeElement;
     if (cmd === 'colorPrimary') { applyBrandColor('primary'); return; }
     if (cmd === 'colorSecondary') { applyBrandColor('secondary'); return; }
+    if (cmd === 'alignLeft') { applyAlign('left'); return; }
+    if (cmd === 'alignCenter') { applyAlign('center'); return; }
+    if (cmd === 'alignRight') { applyAlign('right'); return; }
     if (cmd === 'link') {
       if (!el) return;
       const sel = window.getSelection();
@@ -494,6 +505,102 @@
       return;
     }
     document.execCommand(cmd);
+  }
+
+  // ── text alignment (left / center / right in format toolbar) ───────
+  function isInlineDisplay(el) {
+    return /^inline/.test(getComputedStyle(el).display);
+  }
+  function normalizeAlign(v) {
+    if (v === 'start' || v === '-webkit-left' || v === '-webkit-auto') return 'left';
+    if (v === 'end' || v === '-webkit-right') return 'right';
+    if (v === '-webkit-center') return 'center';
+    return v;
+  }
+  // Which element should carry text-align for the element being edited.
+  // `create` = allowed to wrap an inline added element (button) in an align div.
+  function alignTargetFor(el, create) {
+    if (!el) return null;
+    if (el.classList.contains('rm-added-content')) {
+      // Plain added element: align the top-level block holding the caret so the
+      // style lands inside the saved `html`.
+      const sel = window.getSelection();
+      let node = sel && sel.anchorNode;
+      if (node && node.nodeType === 3) node = node.parentElement;
+      let block = node && el.contains(node) && node !== el ? node : el.firstElementChild;
+      while (block && block.parentElement !== el) block = block.parentElement;
+      if (!block) return null;
+      if (isInlineDisplay(block)) {
+        if (!create) return block;
+        const wrap = document.createElement('div');
+        el.insertBefore(wrap, block);
+        wrap.appendChild(block);
+        block = wrap;
+      }
+      return block;
+    }
+    // Page text: text-align does nothing on inline elements (links, spans, buttons),
+    // so walk up to the nearest block that actually positions them.
+    let t = el;
+    while (t.parentElement && t.parentElement !== document.body && isInlineDisplay(t)) t = t.parentElement;
+    return t;
+  }
+  function markActiveAlign(el) {
+    const tb = state.formatToolbar;
+    if (!tb) return;
+    const target = alignTargetFor(el, false);
+    const current = target ? normalizeAlign(getComputedStyle(target).textAlign) : '';
+    tb.querySelectorAll('.rm-fmt-align').forEach(b => {
+      b.classList.toggle('rm-fmt-on', b.dataset.align === current);
+    });
+  }
+  function applyAlign(align) {
+    const el = state.activeEditEl;
+    if (!el || !el.isConnected) return;
+    const target = alignTargetFor(el, true);
+    if (!target) return;
+    const inlineBefore = target.style.textAlign || '';
+    const computedBefore = normalizeAlign(getComputedStyle(target).textAlign);
+    if (computedBefore === align) return; // already aligned this way — nothing to record
+    target.style.textAlign = align;
+    markActiveAlign(el);
+    if (state.formatToolbar) positionFormatToolbar(state.formatToolbar, el);
+
+    // Inside an added element / card the alignment is part of that element's saved HTML.
+    const added = target.closest('.rm-added-element');
+    if (added) {
+      const content = added.querySelector('.rm-added-content');
+      const a = state.annotations.find(x => x.id === added.dataset.rmAddedId);
+      if (a && content) { a.html = cleanEditMarkup(content.innerHTML); save(); renderPanel(); }
+      return;
+    }
+    // Existing page element: one align annotation per element, updated in place.
+    const selector = cssPath(target);
+    const existing = state.annotations.find(a => a.type === 'align' && a.selector === selector && !a.resolved);
+    if (existing) {
+      existing.align = align;
+    } else {
+      state.annotations.push({
+        id: uid(),
+        type: 'align',
+        selector,
+        textPreview: textPreview(target),
+        align,
+        alignBefore: computedBefore,
+        inlineBefore,
+        reviewer: state.reviewer || 'anonymous',
+        createdAt: new Date().toISOString(),
+        resolved: false,
+      });
+    }
+    // Light re-render only: a full renderAll mid-edit is unnecessary.
+    save();
+    renderToolbar();
+    renderPanel();
+  }
+  function revertAlign(a) {
+    const el = findBySelector(a.selector);
+    if (el) el.style.textAlign = a.inlineBefore || '';
   }
 
   // ── brand color toggles (Primary / Secondary in format toolbar) ────
@@ -655,6 +762,8 @@
           if (cardAnn && cardContent) cardAnn.html = cardContent.innerHTML;
         }
       }
+    } else if (last.type === 'align') {
+      revertAlign(last);
     } else if (last.type === 'delete' && last.outerHTML && last.parentSelector) {
       const parent = findBySelector(last.parentSelector);
       if (parent) {
@@ -1035,7 +1144,7 @@
     palette = document.createElement('div');
     palette.className = 'rm-palette';
     palette.innerHTML = '<h4>Drag onto page</h4>' + PALETTE.map(p => `
-      <div class="rm-palette-item" draggable="true" data-pal="${p.key}">
+      ${p.group ? `<h4 class="rm-palette-group">${p.group}</h4>` : ''}<div class="rm-palette-item" draggable="true" data-pal="${p.key}">
         <span class="rm-pal-icon">${p.icon}</span>${p.label}
       </div>
     `).join('');
@@ -1196,16 +1305,19 @@
   }
   function buildAddedWrapper(pal) {
     const isCard = pal.key === 'card';
+    const isSpacer = !!pal.spacer;
     const wrapper = document.createElement('div');
-    wrapper.className = 'rm-added-element' + (isCard ? ' rm-added-card' : '');
+    wrapper.className = 'rm-added-element' + (isCard ? ' rm-added-card' : '') + (isSpacer ? ' rm-added-spacer' : '');
     wrapper.dataset.rmAddedType = pal.key;
-    wrapper.style.margin = '12px 0';
+    // Spacers preview at their true height, so no extra wrapper margin.
+    wrapper.style.margin = isSpacer ? '0' : '12px 0';
+    if (isSpacer) wrapper.dataset.rmSpacerLabel = pal.label + ' · ' + pal.px + 'px';
     wrapper.innerHTML = `
       <button class="rm-added-remove" title="Remove">×</button>
-      <div class="rm-added-content"${isCard ? '' : ' contenteditable="true"'}>${pal.html}</div>
+      <div class="rm-added-content"${isCard || isSpacer ? '' : ' contenteditable="true"'}>${pal.html}</div>
     `;
     const content = wrapper.querySelector('.rm-added-content');
-    if (!isCard) {
+    if (!isCard && !isSpacer) {
       // Single contenteditable blob for plain added elements.
       content.addEventListener('focus', () => {
         state.activeEditEl = content;
@@ -1276,6 +1388,8 @@
     renderAll();
   }
   function deleteAnnotation(id) {
+    const gone = state.annotations.find(a => a.id === id);
+    if (gone && gone.type === 'align') revertAlign(gone);
     state.annotations = state.annotations.filter(a => a.id !== id);
     save();
     renderAll();
@@ -1367,7 +1481,7 @@
     });
   }
   function renderCard(a, i) {
-    const labels = { comment: 'Comment', edit: 'Edit', draw: 'Draw', move: 'Move', delete: 'Delete', space: 'Add space', add: 'Add element', 'card-drop': 'Add to card' };
+    const labels = { comment: 'Comment', edit: 'Edit', draw: 'Draw', move: 'Move', delete: 'Delete', align: 'Align text', space: 'Add space', add: 'Add element', 'card-drop': 'Add to card' };
     const numClass = a.type === 'edit' || a.type === 'draw' ? 'rm-card-num rm-card-num-edit' : 'rm-card-num';
     let body = '';
     if (a.type === 'comment') {
@@ -1386,6 +1500,8 @@
       body = `<div class="rm-card-comment">Moved → now ${a.afterSelector ? 'after <code>' + escapeHtml(a.afterSelector) + '</code>' : 'at start of container'}</div>`;
     } else if (a.type === 'delete') {
       body = `<div class="rm-card-comment" style="color:#991b1b;">Mark this section for deletion</div>`;
+    } else if (a.type === 'align') {
+      body = `<div class="rm-card-comment">Align <strong>${escapeHtml(a.align)}</strong> (was ${escapeHtml(a.alignBefore || 'default')})</div>`;
     } else if (a.type === 'space') {
       body = `<div class="rm-card-comment">Add <strong>${escapeHtml(a.size.toUpperCase())}</strong> space ${a.position} this section</div>`;
     } else if (a.type === 'add') {
@@ -1456,25 +1572,27 @@
     });
   }
 
+  const EXPORT_TITLES = {
+    edit: 'Text edit', comment: 'Comment', draw: 'Drawing', move: 'Move section', delete: 'Delete',
+    align: 'Text alignment', space: 'Add space', add: 'Add element', 'card-drop': 'Add to card',
+  };
   function buildExport() {
     const url = window.location.href;
     const path = window.location.pathname;
     const when = new Date().toISOString();
-    const reviewer = state.reviewer || 'anonymous';
     const lines = [];
     lines.push('# Lander Review');
     lines.push('');
     lines.push('**Page:** ' + url);
-    lines.push('**Reviewer:** ' + reviewer);
     lines.push('**Date:** ' + when);
     lines.push('**Annotations:** ' + state.annotations.length);
     lines.push('');
     state.annotations.forEach((a, i) => {
       lines.push('---');
       lines.push('');
-      lines.push('### ' + (i + 1) + '. ' + (a.type === 'edit' ? 'Text edit' : 'Comment') + (a.resolved ? '  _(resolved)_' : ''));
+      lines.push('### ' + (i + 1) + '. ' + (EXPORT_TITLES[a.type] || 'Comment') + (a.resolved ? '  _(resolved)_' : ''));
       lines.push('');
-      lines.push('**Selector:** `' + a.selector + '`');
+      if (a.selector) lines.push('**Selector:** `' + a.selector + '`');
       if (a.textPreview) lines.push('**Element text:** "' + a.textPreview + '"');
       lines.push('');
       if (a.type === 'edit') {
@@ -1490,6 +1608,9 @@
         lines.push('**Comment:**');
         lines.push('');
         lines.push(a.comment);
+      } else if (a.type === 'align') {
+        lines.push(`**Set text alignment to ${a.align.toUpperCase()}** (was ${a.alignBefore || 'default'}).`);
+        lines.push('Apply `text-align: ' + a.align + '` to this element.');
       } else if (a.type === 'draw') {
         lines.push('**Freehand stroke** drawn over this section.');
         lines.push(`Color: ${a.color} · Stroke width: ${a.strokeWidth}px · ${a.points.length} points (coords normalized to section bbox)`);
@@ -1505,7 +1626,9 @@
         lines.push(`**Add ${a.size.toUpperCase()} vertical space ${a.position} this section.**`);
         lines.push('Suggested mapping: sm = 24px, md = 48px, lg = 96px (adjust to brand spacing scale).');
       } else if (a.type === 'add') {
-        lines.push(`**Add new element** (type: ${a.elementType})`);
+        const sp = PALETTE.find(p => p.key === a.elementType && p.spacer);
+        if (sp) lines.push(`**Add a ${sp.spacer.toUpperCase()} vertical spacer** (${sp.px}px — map to the page's spacing scale)`);
+        else lines.push(`**Add new element** (type: ${a.elementType})`);
         lines.push('Parent: `' + a.parentSelector + '`');
         if (a.afterSelector) lines.push('Insert after: `' + a.afterSelector + '`');
         else if (a.beforeSelector) lines.push('Insert before: `' + a.beforeSelector + '`');
@@ -1526,7 +1649,8 @@
     lines.push('<details><summary>Raw JSON (for Claude)</summary>');
     lines.push('');
     lines.push('```json');
-    lines.push(JSON.stringify({ page: path, url, reviewer, when, annotations: state.annotations }, null, 2));
+    const annotations = state.annotations.map(a => { const { reviewer, ...rest } = a; return rest; });
+    lines.push(JSON.stringify({ page: path, url, when, annotations }, null, 2));
     lines.push('```');
     lines.push('');
     lines.push('</details>');
@@ -1558,6 +1682,12 @@
 
   // ── boot ───────────────────────────────────────────────────────────
   load();
+  // Re-apply saved alignment changes so the page matches the annotation list after a reload.
+  state.annotations.forEach(a => {
+    if (a.type !== 'align' || a.resolved) return;
+    const el = findBySelector(a.selector);
+    if (el) el.style.textAlign = a.align;
+  });
   renderAll();
   console.log('[review-mode] Active. Annotations:', state.annotations.length);
 })();

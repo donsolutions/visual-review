@@ -343,6 +343,9 @@
 .rm-format-toolbar button.rm-fmt-color { font-weight: 800 !important; }
 .rm-format-toolbar button.rm-fmt-color-primary { color: #F5A623 !important; }
 .rm-format-toolbar button.rm-fmt-color-secondary { color: #4DB5E5 !important; }
+.rm-format-toolbar button.rm-fmt-align svg { display: block !important; pointer-events: none !important; }
+.rm-format-toolbar button.rm-fmt-align svg, .rm-format-toolbar button.rm-fmt-align svg * { color: #fff !important; fill: #fff !important; }
+.rm-format-toolbar button.rm-fmt-align.rm-fmt-on { background: rgba(255,255,255,0.28) !important; }
 .rm-format-toolbar .rm-fmt-divider {
   width: 1px;
   height: 18px;
@@ -691,6 +694,7 @@
   letter-spacing: 0.5px;
   color: #6b7280;
 }
+.rm-palette h4.rm-palette-group { margin: 12px 0 8px 0; }
 .rm-palette-item {
   display: flex;
   align-items: center;
@@ -770,6 +774,21 @@
   margin: 4px 0;
   pointer-events: none;
 }
+
+/* Spacer added element: hatched block at its true height, labelled with the size */
+.rm-added-element.rm-added-spacer {
+  outline-style: dashed !important;
+  background: repeating-linear-gradient(135deg, rgba(22,163,74,0.10) 0 8px, rgba(22,163,74,0.03) 8px 16px) !important;
+}
+.rm-added-element.rm-added-spacer::before {
+  content: attr(data-rm-spacer-label);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.rm-added-element.rm-added-spacer .rm-added-remove { top: 50%; margin-top: -10px; }
 
 /* Card added element — accepts drops inside its content area */
 .rm-added-element.rm-added-card {
