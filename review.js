@@ -1514,7 +1514,6 @@
       <div class="rm-card ${a.resolved ? 'rm-card-resolved' : ''}" data-id="${a.id}">
         <div class="rm-card-head">
           <div><span class="${numClass}">${i + 1}</span><strong>${labels[a.type] || a.type}</strong></div>
-          <span class="rm-card-meta">${escapeHtml(a.reviewer)}</span>
         </div>
         <div class="rm-card-target" title="${escapeHtml(target)}">${escapeHtml(target)}</div>
         ${a.textPreview ? `<div class="rm-card-meta" style="margin-bottom:6px;">“${escapeHtml(a.textPreview)}”</div>` : ''}
